@@ -1,4 +1,5 @@
 import io
+import pytest
 import json
 import threading
 import time
@@ -1230,3 +1231,23 @@ def test_the_names_in_a_listed_sheet_are_terms_besides_the_ones_in_the_lexicon(t
     assert asked["cell_range"] == "C2:C"
     # One key opens every sheet on the list.
     assert asked["session"] == ("SIGNED", str(tmp_path / "robot.json"))
+
+
+def test_a_second_launch_brings_the_running_copy_forward_and_goes(monkeypatch, tmp_path):
+    # Two clicks on the taskbar while the app was still starting left two
+    # copies running, each with a window and each scanning the same inbox.
+    import os
+
+    import highdeas.app as app_mod
+    from highdeas.single_instance import InstanceLock
+
+    running = InstanceLock(app_mod.INSTANCE_LOCK)
+    running.acquire()
+    brought_forward = []
+    monkeypatch.setattr(app_mod, "_set_windows_app_id", lambda: None)
+    monkeypatch.setattr(app_mod, "_bring_forward", brought_forward.append)
+    monkeypatch.setattr(app_mod, "build_app", lambda: pytest.fail("a second copy started"))
+
+    app_mod.main()
+
+    assert brought_forward == [os.getpid()]

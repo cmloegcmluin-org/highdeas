@@ -363,3 +363,24 @@ def test_a_respawn_sheds_dotenv_values_so_fresh_edits_take_effect():
     # rides the respawn shadows any fresh edit — an updated API key would
     # stay old until a cold start. Launcher-owned variables ride on.
     assert child == {"PYTHONPATH": "src", "PATH": "/bin"}
+
+
+def test_a_relaunch_tells_the_new_copy_to_wait_for_this_one(monkeypatch):
+    # The new copy starts a moment before this one exits and lets go of the
+    # one-copy lock, so it has to know to wait rather than hand over and quit.
+    import highdeas.update as update
+
+    launched = []
+    monkeypatch.setattr(update.sys, "platform", "win32")
+    monkeypatch.setattr(update.subprocess, "Popen",
+                        lambda command, **kwargs: launched.append(kwargs["env"]))
+
+    def exit_now(code):
+        raise SystemExit(code)
+
+    monkeypatch.setattr(update.os, "_exit", exit_now)
+
+    with pytest.raises(SystemExit):
+        update._relaunch()
+
+    assert launched[0][update.RELAUNCH_MARK] == "1"

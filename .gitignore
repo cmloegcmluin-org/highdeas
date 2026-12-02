@@ -51,3 +51,6 @@ ios/**/DerivedData/
 ios/HighdeasKit/.build/
 ios/build/
 *.xcuserdatad/
+
+# The one running copy of this checkout holds this lock (single_instance.py)
+/.highdeas-running.lock
