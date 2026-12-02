@@ -214,3 +214,10 @@ def fake_window():
 @pytest.fixture
 def fake_cocoa_window():
     return FakeCocoaWindow()
+
+
+@pytest.fixture(autouse=True)
+def keep_the_real_instance_lock_out_of_the_tests(monkeypatch, tmp_path):
+    """`main()` takes the one-copy lock beside the checkout, where the app the
+    user is running holds it; each test gets a lock of its own instead."""
+    monkeypatch.setattr(highdeas.app, "INSTANCE_LOCK", tmp_path / "running.lock")

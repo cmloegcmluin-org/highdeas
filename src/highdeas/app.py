@@ -21,9 +21,10 @@ from highdeas.routers import (
 )
 from highdeas.service import InboxService
 from highdeas.sheet import NameCache, SheetTerms, authorized_session, fetch_names
+from highdeas.single_instance import InstanceLock
 from highdeas.store import FolderStore, MemoStore, adopt_legacy_db
 from highdeas.transcribe import Transcriber
-from highdeas.update import UpdateChecker
+from highdeas.update import RELAUNCH_MARK, UpdateChecker
 from highdeas.upload import create_upload_app
 from highdeas.vocabulary import read_lexicon
 from highdeas.web import create_app
@@ -81,6 +82,11 @@ APP_ID = "Douglas.Highdeas"
 APP_ICON = PROJECT_ROOT / "highdeas.ico"
 # Where the window's size, position, and maximized state are remembered between launches.
 WINDOW_STATE = PROJECT_ROOT / "window.json"
+# Held by the one running copy of this checkout. A second click on the taskbar
+# while the first copy is still starting must not start a second one.
+INSTANCE_LOCK = PROJECT_ROOT / ".highdeas-running.lock"
+# How long a relaunch onto pulled code waits for the copy it replaces to exit.
+RELAUNCH_WAIT = 30.0
 # Where the reader's Auto-play choice is remembered between launches, beside it.
 PREFERENCES_STATE = PROJECT_ROOT / "preferences.json"
 
@@ -443,8 +449,17 @@ def _name_this_process() -> None:
         pass  # Cosmetic: costs a name in the task list, never a launch.
 
 
+_instance = None
+
+
 def main():
+    global _instance
     _set_windows_app_id()
+    _instance = InstanceLock(INSTANCE_LOCK)
+    relaunched = os.environ.pop(RELAUNCH_MARK, "") == "1"
+    if not _instance.acquire(wait=RELAUNCH_WAIT if relaunched else 0.0):
+        _bring_forward(_instance.holder())
+        return
     _name_this_process()
     app, service = build_app()
     _ingest_continuously(service)
@@ -747,6 +762,39 @@ def _wait_until_serving(port, *, timeout=30.0):
         except OSError:
             time.sleep(0.05)
     return False
+
+
+def _bring_forward(pid):
+    """Put the running copy's window in front, as a click on its taskbar
+    button would. Only Windows starts a second copy this way. Cosmetic: a
+    failure leaves the window where it was, never a second copy running."""
+    if sys.platform != "win32" or not pid:
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        found = []
+
+        def visit(hwnd, _):
+            owner = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+            if owner.value == pid and user32.IsWindowVisible(hwnd):
+                title = ctypes.create_unicode_buffer(256)
+                user32.GetWindowTextW(hwnd, title, 256)
+                if title.value == APP_NAME:
+                    found.append(hwnd)
+            return True
+
+        user32.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND,
+                                              wintypes.LPARAM)(visit), 0)
+        for hwnd in found:
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            user32.SetForegroundWindow(hwnd)
+    except Exception:  # noqa: BLE001 — cosmetic, like the taskbar identity
+        pass
 
 
 def _set_windows_app_id():

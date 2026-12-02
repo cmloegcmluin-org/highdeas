@@ -79,6 +79,11 @@ def close_inherited_descriptors():
             continue  # the listing itself opened one that is already gone
 
 
+# Set in the environment of a relaunch onto pulled code: the new copy waits
+# for this one to exit instead of treating it as a copy already running.
+RELAUNCH_MARK = "HIGHDEAS_RELAUNCH"
+
+
 def _relaunch(repo=None):
     """Become the freshly-pulled code. On Windows, exec is spawn-and-exit
     with rough edges (thread contexts, window sessions) — do the spawn
@@ -94,6 +99,7 @@ def _relaunch(repo=None):
                 os.environ, dotenv_values(Path(repo) / ".env").keys())
         except Exception:  # noqa: BLE001 — a broken .env must not block the update
             pass
+    environment[RELAUNCH_MARK] = "1"
     if sys.platform == "win32":
         subprocess.Popen(command, close_fds=True, env=environment)
         os._exit(0)
